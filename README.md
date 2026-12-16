@@ -6,6 +6,10 @@
   <b>DOS, Windows 9x, Windows 2000 and Windows XP on the Dell Wyse 3040</b>
 </p>
 
+<p align="center">
+  <a href="https://github.com/AidenShaw2020/bare86"><img src="docs/img/bare86.svg" alt="No Dell Wyse 3040? Meet Bare86 | DOS &amp; Windows on Bare Metal" width="840"></a>
+</p>
+
 ---
 
 **wyseDOS** runs DOS/Windows 9x or Windows NT directly on the Dell Wyse 3040.
