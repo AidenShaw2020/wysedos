@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AidenShaw2020/bare86"><img src="docs/img/bare86.svg" alt="No Dell Wyse 3040? Meet Bare86 | DOS &amp; Windows on Bare Metal" width="840"></a>
+  <a href="https://github.com/AidenShaw2020/fenix86"><img src="docs/img/fenix86.png" alt="No Dell Wyse 3040? Meet Fenix86 | DOS &amp; Windows on Bare Metal" width="840"></a>
 </p>
 
 ---
