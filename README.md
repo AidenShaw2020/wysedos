@@ -13,7 +13,7 @@
 > To the extent allowed by law, the authors provide no warranty and accept no liability for loss or damage.
 > Read the [full notice](BUILD-NOTICE.md) before starting.
 
-**[Download the Windows x64 builder](https://github.com/AidenShaw2020/wysedos/releases/download/builder-v1.2.0/wyseDOS-Builder.exe)** · [Debian amd64](https://github.com/AidenShaw2020/wysedos/releases/download/builder-v1.2.0/wysedos-builder_1.2.0_amd64.deb) · [Build guide and prerequisites](BUILD.md)
+**[Download the Windows x64 builder](https://github.com/AidenShaw2020/wysedos/releases/download/builder-v1.2.1/wyseDOS-Builder.exe)** · [Debian amd64](https://github.com/AidenShaw2020/wysedos/releases/download/builder-v1.2.1/wysedos-builder_1.2.1_amd64.deb) · [Build guide and prerequisites](BUILD.md)
 
 Choose **Latest** for the current main branch or **Offline** for the last verified copy. No manual Python setup is needed with the EXE. Both builders compile Windows 9x VBE and NT5 drivers locally without a Microsoft DDK. After a full build, you can write and verify the image on a removable USB drive. Read the [licenses and notices](BUILDER-LICENSES.md) first. Choose **Firmware only** to skip the drivers and installation media.
 
@@ -46,8 +46,7 @@ DOS and Windows run at full CPU speed by default. Older DOS games can use a per-
 The Windows switch applies to accelerated work in Windows 98, 2000 and XP.
 
 The emulator core and peripheral set come from
-[X86Pi](https://github.com/AidenShaw2020/x86pi) (itself built on the PC
-peripherals of [tiny386](https://github.com/hchunhui/tiny386)), adapted for
+[X86Pi](https://github.com/AidenShaw2020/x86pi) (via [FRANK 386](https://github.com/rh1tech/frank-386) and [Tiny386](https://github.com/hchunhui/tiny386)), adapted for
 x86-64 bare metal on the Intel Atom x5-Z8350 with both hardware-assisted
 virtualisation (Intel VT-x unrestricted guest) and cycle-paced software
 emulation.
@@ -393,8 +392,15 @@ original timing. See [input timing and diagnostics](docs/input-timing.md).
 
 ## Acknowledgements and licence
 
-- **[tiny386](https://github.com/hchunhui/tiny386)** by `./main.c` (`hchunhui`) —
-  the 386/486 core and PC peripheral models on which [X86Pi](https://github.com/AidenShaw2020/x86pi) and **wyseDOS** are built.
+The PC emulator traces back to [Tiny386](https://github.com/hchunhui/tiny386)
+by Chunhui He. [FRANK 386](https://github.com/rh1tech/frank-386) ported it to the RP2350.
+[X86Pi](https://github.com/AidenShaw2020/x86pi) built on that port, and wyseDOS
+adapted the CPU and device models for the Dell Wyse 3040.
+
+The [local build](local-build/inputs.json) fetches selected FRANK 386 files and applies project patches.
+See the [Tiny386 BSD licence](LICENSES/Guest/Tiny386%20BSD-3-Clause.txt),
+[FRANK 386 notices](LICENSES/frank-386.txt) and [X86Pi licence](pc/LICENSE-X86Pi).
+
 - **[Nuked OPL3](https://github.com/nukeykt/Nuked-OPL3)** by Alexey Khokholov (`Nuke.YKT`) — cycle-accurate Yamaha YMF262 (OPL3) emulator.
 - **[TinySoundFont](https://github.com/schellingb/TinySoundFont)** by Bernhard Schelling — SoundFont2 synthesiser.
 - **[FatFs](http://elm-chan.org/fsw/ff/)** by ChaN — FAT/exFAT filesystem module.
