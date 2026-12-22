@@ -18,7 +18,7 @@ NT_MEDIA="${2:-${NT_DRIVER_ISO:-}}"
 mkdir -p out/obj "$(dirname "$OUT")"
 "${PYTHON:-python}" prepare_drivers.py
 
-../../efi/build.sh >/dev/null
+bash ../../efi/build.sh >/dev/null
 "$LLVM/clang" -O2 -DFF_NO_WINDOWS_H -D_CRT_SECURE_NO_WARNINGS -I../../efi/fatfs -Wno-everything \
     mkusb.c ../../efi/fatfs/ff.c ../../efi/fatfs/ffunicode.c -o out/mkusb.exe
 
@@ -37,7 +37,7 @@ for name in bios.bin vgabios.bin logo.bin gm.sf2 gm.sf2.LICENSE.txt \
     cp "../../disks/386/$name" out/runtime/
 done
 "${PYTHON:-python}" ntfs_release.py out/runtime/ntfs.efi out/ntfs-3g-uefi-1.9-source.zip
-../dos/build.sh
+bash ../dos/build.sh
 "${PYTHON:-python}" make_driver_cd.py out/DRIVERS "$NT_MEDIA" out/runtime/drivers.iso --cpu-speed ../dos/out/CPUSPEED.COM
 out/mkusb.exe "$OUT" ../../efi/build/bootx64.efi=EFI/BOOT/BOOTX64.EFI out/install.ini=install.ini out/runtime=386 out/config.ini=386/config.ini
 ls -l "$OUT"
