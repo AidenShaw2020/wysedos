@@ -1,0 +1,52 @@
+[
+ [
+  1,
+  20
+ ],
+ [
+  22,
+  26
+ ],
+ "#include \"../voodoo_port.h\"\n",
+ [
+  38,
+  845
+ ],
+ "#if defined NO_CODEGEN\n",
+ [
+  851,
+  851
+ ],
+ "#elif (defined __amd64__ || defined _M_X64)\n",
+ [
+  847,
+  1249
+ ],
+ "                        DEPTH_TEST(((params->fbzMode & FBZ_DEPTH_SOURCE) ? (params->zaColor & 0xffff) : new_depth));\n",
+ [
+  1251,
+  1862
+ ],
+ "#if defined VOODOO_PORT_SYNCHRONOUS\n",
+ [
+  1883,
+  1885
+ ],
+ "    voodoo_port_triangle(voodoo, params);\n",
+ [
+  1829,
+  1829
+ ],
+ [
+  1863,
+  1892
+ ],
+ [
+  1835,
+  1835
+ ],
+ [
+  1837,
+  1837
+ ]
+]

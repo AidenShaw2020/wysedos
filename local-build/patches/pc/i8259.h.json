@@ -1,0 +1,11 @@
+[
+ [
+  1,
+  11
+ ],
+ "uint32_t i8259_debug_master(PicState2 *s);\n",
+ [
+  12,
+  13
+ ]
+]

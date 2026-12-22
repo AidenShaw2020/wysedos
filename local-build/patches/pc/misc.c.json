@@ -1,0 +1,207 @@
+[
+ [
+  1,
+  7
+ ],
+ [
+  18,
+  19
+ ],
+ [
+  21,
+  21
+ ],
+ "#if !defined(_WIN32) && !defined(__wasm__) && !defined(CIRCLE_BUILD)\n",
+ [
+  23,
+  30
+ ],
+ "#if !defined(_WIN32) && !defined(__wasm__) && !defined(CIRCLE_BUILD)\n",
+ [
+  32,
+  130
+ ],
+ "\t/* The clock, as seconds since 2000-01-01 00:00 at time_us_64() == 0;\n\t * see cmos_update_time(). */\n\tint64_t rtc_base_s;\n\t/* When the guest last wrote a time or date register, 0 once the\n\t * change has been handed on by cmos_clock_changed(). */\n\tuint64_t rtc_set_us;\n",
+ [
+  131,
+  147
+ ],
+ "static int bcd2bin(int a)\n",
+ [
+  149,
+  149
+ ],
+ "\treturn ((a >> 4) & 15) * 10 + (a & 15);\n",
+ [
+  146,
+  147
+ ],
+ "/* Days since 2000-01-01 for a date in 2000..2099, and back. */\nstatic int64_t rtc_days(int y, int m, int d)\n",
+ [
+  149,
+  149
+ ],
+ "\tstatic const int cum[12] = { 0,31,59,90,120,151,181,212,243,273,304,334 };\n\tint64_t days = (int64_t)(y - 2000) * 365 + (y - 2000 + 3) / 4;\n\tdays += cum[(m - 1) % 12] + (d - 1);\n\tif (m > 2 && y % 4 == 0) days++;\n\treturn days;\n",
+ [
+  146,
+  147
+ ],
+ "static int64_t rtc_from_regs(CMOS *s)\n",
+ [
+  149,
+  149
+ ],
+ "\tint year = bcd2bin(s->data[0x32]) * 100 + bcd2bin(s->data[9]);\n\tif (year < 2000 || year > 2099) year = 2000 + bcd2bin(s->data[9]);\n\tint month = bcd2bin(s->data[8]); if (month < 1 || month > 12) month = 1;\n\tint day = bcd2bin(s->data[7]); if (day < 1 || day > 31) day = 1;\n\treturn rtc_days(year, month, day) * 86400 +\n\t       bcd2bin(s->data[4]) * 3600 + bcd2bin(s->data[2]) * 60 +\n\t       bcd2bin(s->data[0]);\n",
+ [
+  146,
+  147
+ ],
+ "static int64_t rtc_elapsed_s(void)\n",
+ [
+  149,
+  149
+ ],
+ "\treturn (int64_t)(time_us_64() / 1000000u);\n",
+ [
+  146,
+  147
+ ],
+ "/* Seconds since 2000-01-01 as a date; returns the day of the week, counting\n * Sunday as 1 the way the register does. */\nstatic int rtc_split(int64_t t, CmosDateTime *dt)\n",
+ [
+  149,
+  149
+ ],
+ "\tif (t < 0) t = 0;\n\tint64_t days = t / 86400;\n\tconst int secs = (int)(t % 86400);\n\t/* 2000-01-01 was a Saturday. */\n\tconst int wday = (int)((days + 6) % 7) + 1;\n\tint year = 2000;\n\tfor (;;) {\n\t\tconst int len = (year % 4 == 0) ? 366 : 365;\n\t\tif (days < len) break;\n\t\tdays -= len; year++;\n",
+ [
+  211,
+  211
+ ],
+ "\tstatic const int mdays[12] = { 31,28,31,30,31,30,31,31,30,31,30,31 };\n\tint month = 1;\n\tfor (; month <= 12; month++) {\n\t\tconst int len = mdays[month - 1] + (month == 2 && year % 4 == 0);\n\t\tif (days < len) break;\n\t\tdays -= len;\n",
+ [
+  211,
+  211
+ ],
+ "\tdt->year = year;\n\tdt->month = month;\n\tdt->day = (int)days + 1;\n\tdt->hour = secs / 3600;\n\tdt->min = (secs / 60) % 60;\n\tdt->sec = secs % 60;\n\treturn wday;\n",
+ [
+  219,
+  220
+ ],
+ "/*\n * The time and date registers, from a clock that runs.\n *\n * They used to be set to the moment this file was compiled on every read,\n * so the seconds never moved.  Anything that waits for the RTC to tick\n * waited for ever: with BootMulti=1 in MSDOS.SYS, Windows 95's IO.SYS\n * times its \"Starting Windows 95\" pause off the clock and sat there until\n * a key was pressed, and Windows itself came up at the same minute every\n * boot.  The clock starts from a DS3231 on the board when there is one\n * (cmos_set_clock()), and from the build time when there is not; either\n * way it moves on from there, and a time the guest sets (DOS TIME and\n * DATE) is kept - and given back to the DS3231 (cmos_clock_changed()).\n */\n",
+ [
+  148,
+  149
+ ],
+ "\tCmosDateTime dt;\n\tconst int wday = rtc_split(s->rtc_base_s + rtc_elapsed_s(), &dt);\n\ts->data[0] = bin2bcd(dt.sec);\n\ts->data[2] = bin2bcd(dt.min);\n\ts->data[4] = bin2bcd(dt.hour);\n\ts->data[6] = bin2bcd(wday);\n\ts->data[7] = bin2bcd(dt.day);\n\ts->data[8] = bin2bcd(dt.month);\n\ts->data[9] = bin2bcd(dt.year % 100);\n\ts->data[0x32] = bin2bcd(dt.year / 100);\n",
+ [
+  146,
+  147
+ ],
+ "void cmos_set_clock(CMOS *s, const CmosDateTime *dt)\n",
+ [
+  149,
+  149
+ ],
+ "\ts->rtc_base_s = rtc_days(dt->year, dt->month, dt->day) * 86400 +\n\t                dt->hour * 3600 + dt->min * 60 + dt->sec - rtc_elapsed_s();\n",
+ [
+  146,
+  147
+ ],
+ "void cmos_get_clock(CMOS *s, CmosDateTime *dt)\n",
+ [
+  149,
+  149
+ ],
+ "\trtc_split(s->rtc_base_s + rtc_elapsed_s(), dt);\n",
+ [
+  146,
+  147
+ ],
+ "int cmos_clock_changed(CMOS *s, CmosDateTime *dt)\n",
+ [
+  149,
+  149
+ ],
+ "\t/* The registers are set one at a time - seconds, minutes, hours - so\n\t * wait for the last of them rather than hand on a time half set. */\n\tif (!s->rtc_set_us || time_us_64() - s->rtc_set_us < 100000u)\n\t\treturn 0;\n\ts->rtc_set_us = 0;\n\trtc_split(s->rtc_base_s + rtc_elapsed_s(), dt);\n\treturn 1;\n",
+ [
+  146,
+  147
+ ],
+ "/* Where the clock starts: the moment this file was compiled. */\nstatic void cmos_start_clock(CMOS *s)\n",
+ [
+  149,
+  178
+ ],
+ "    s->rtc_base_s = rtc_from_regs(s) - rtc_elapsed_s();\n",
+ [
+  179,
+  193
+ ],
+ "\tcmos_start_clock(c);\n",
+ [
+  195,
+  199
+ ],
+ "\tcmos_set_mem_size(c, mem_size);\n",
+ [
+  218,
+  220
+ ],
+ "/* Split out of cmos_init() so that a machine whose memory changes can have\n * these rewritten without being built again. */\nvoid cmos_set_mem_size(CMOS *c, long mem_size)\n",
+ [
+  222,
+  222
+ ],
+ "\tc->data[0x30] = c->data[0x31] = 0;\n\tc->data[0x34] = c->data[0x35] = 0;\n",
+ [
+  200,
+  217
+ ],
+ [
+  219,
+  281
+ ],
+ "#if !defined(__wasm__) && !defined(CIRCLE_BUILD)\n",
+ [
+  283,
+  315
+ ],
+ "#if !defined(_WIN32) && !defined(__wasm__) && !defined(CIRCLE_BUILD)\n",
+ [
+  317,
+  341
+ ],
+ "\t#ifdef CIRCLE_BUILD\n\t(void)s;\n\treturn (uint32_t)(((uint64_t)time_us_64() * CMOS_FREQ) / 1000000u);\n\t#else\n",
+ [
+  342,
+  346
+ ],
+ "\t#endif\n",
+ [
+  347,
+  363
+ ],
+ "void cmos_update_irq(CMOS *s)\n",
+ [
+  365,
+  386
+ ],
+ "\t/*\n\t * Reading Status Register C clears it on a real MC146818, which is how\n\t * the periodic-interrupt handler knows it has consumed the event.  We\n\t * only ever set IRQF|PF here and never cleared it, so a handler that\n\t * loops \"out 70h,0Ch / in al,71h / test al,0E0h / jnz\" - AT-SLOW.COM,\n\t * shipped with Theme Park, does exactly that - never left the loop and\n\t * the game hung before DOS/4GW was even reached.\n\t */\n\tif (cmos->index == RTC_REG_C)\n\t\tcmos->data[RTC_REG_C] = 0;\n",
+ [
+  387,
+  405
+ ],
+ "\t\tcase 0: case 2: case 4: case 7: case 8: case 9: case 0x32:\n\t\t\t/* Setting the clock: keep the time the guest gave it. */\n\t\t\tcmos_update_time(s);\n",
+ [
+  407,
+  407
+ ],
+ "\t\t\ts->rtc_base_s = rtc_from_regs(s) - rtc_elapsed_s();\n\t\t\ts->rtc_set_us = time_us_64() | 1;\n",
+ [
+  408,
+  408
+ ],
+ [
+  406,
+  434
+ ]
+]

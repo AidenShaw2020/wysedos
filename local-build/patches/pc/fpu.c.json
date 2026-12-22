@@ -1,0 +1,26 @@
+[
+ [
+  1,
+  128
+ ],
+ "\tFpuNativeStore *native_store;\n",
+ [
+  129,
+  161
+ ],
+ "void fpu_set_native_store(FPU *fpu, FpuNativeStore *store)\n",
+ [
+  163,
+  163
+ ],
+ "\tif (fpu) fpu->native_store = store;\n",
+ [
+  160,
+  449
+ ],
+ "\tif (fpu->native_store && (op == 1 || op == 5) && (group == 2 || group == 3))\n\t\treturn fpu->native_store(cpu, op == 5, group == 3, seg, addr);\n",
+ [
+  450,
+  1212
+ ]
+]

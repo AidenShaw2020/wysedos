@@ -1,0 +1,151 @@
+[
+ [
+  1,
+  28
+ ],
+ "uint32_t get_uticks(void);\n",
+ [
+  29,
+  29
+ ],
+ [
+  1,
+  1
+ ],
+ " * How long the guest spends inside its IRQ0 handler.\n",
+ [
+  3,
+  3
+ ],
+ " * An acknowledged interrupt sets the in-service bit, and pic_get_irq()\n * will not offer the same line again until the handler clears it with an\n * EOI.  So a handler that outlives one tick period costs every tick that\n * falls inside it, which is how a correct tick rate still reaches the\n * guest thinned out.  At the 1119 Hz a game asks for, the budget is 894\n * microseconds; this says how much of it the handler actually uses.\n",
+ [
+  23,
+  23
+ ],
+ "uint32_t g_isr0_us_total;\nuint32_t g_isr0_count;\nstatic uint32_t isr0_start_us;\n",
+ [
+  29,
+  56
+ ],
+ [
+  1,
+  1
+ ],
+ " * IRQ0 edges that found the request bit already pending.\n",
+ [
+  3,
+  3
+ ],
+ " * The IRR is a bitmask, so a second edge arriving before the guest has\n * acknowledged the first is not queued - it is lost.  The PIT's catch-up\n * loop can pulse several times inside one update, and each burst then\n * costs the guest every tick but the first.  Counting the losses here is\n * the only place the merge is visible at all; every counter upstream\n * reports the rate it intended to deliver.\n",
+ [
+  23,
+  23
+ ],
+ "uint32_t g_pic_irq0_merged;\nuint32_t g_pic_irq0_accepted;\n",
+ [
+  1,
+  1
+ ],
+ " * What the lost edge was waiting behind.\n",
+ [
+  3,
+  3
+ ],
+ " * pic_get_irq() offers nothing while the line is masked in the IMR or\n * still in service in the ISR, so in either state the CPU is never told\n * there is an interrupt and the request bit stays set until the guest\n * relents.  Neither shows up as an interrupt the CPU declined to take,\n * which is why the IF counter stays flat while edges keep vanishing.\n",
+ [
+  23,
+  23
+ ],
+ "uint32_t g_pic_irq0_m_masked;\nuint32_t g_pic_irq0_m_inservice;\nuint32_t g_pic_irq0_m_other;\n",
+ [
+  29,
+  29
+ ],
+ [
+  57,
+  62
+ ],
+ "\t\tif ((s->last_irr & mask) == 0) {\n\t\t\tif (irq == 0) {\n\t\t\t\tif (s->irr & mask) {\n\t\t\t\t\tg_pic_irq0_merged++;\n\t\t\t\t\tif (s->imr & mask) g_pic_irq0_m_masked++;\n\t\t\t\t\telse if (s->isr & mask) g_pic_irq0_m_inservice++;\n\t\t\t\t\telse g_pic_irq0_m_other++;\n\t\t\t\t} else g_pic_irq0_accepted++;\n",
+ [
+  162,
+  162
+ ],
+ [
+  64,
+  64
+ ],
+ [
+  167,
+  167
+ ],
+ [
+  65,
+  84
+ ],
+ "static int pic_get_irq(PicState *s)\n",
+ [
+  86,
+  111
+ ],
+ "static void pic_update_irq(PicState2 *s)\n",
+ [
+  113,
+  129
+ ],
+ "void i8259_set_irq(PicState2 *s, int irq, int level)\n",
+ [
+  131,
+  147
+ ],
+ [
+  1,
+  1
+ ],
+ " * Master PIC state in one word, for the SWD diagnostics: last_irr is the\n * state of the input lines, irr what is latched, imr the mask and isr what\n * is being serviced.  Reading these from the host over SWD would mean\n * knowing the struct layout, which changes; a packed word does not.\n",
+ [
+  23,
+  23
+ ],
+ "/* How often an interrupt was withdrawn between the raise and the\n * acknowledge; see the else branch in i8259_read_irq(). */\nvolatile uint32_t g_pic_withdrawn __attribute__((used));\n",
+ [
+  29,
+  29
+ ],
+ "uint32_t i8259_debug_master(PicState2 *s)\n",
+ [
+  58,
+  58
+ ],
+ "    const PicState *p = &s->pics[0];\n    return (uint32_t)p->last_irr | ((uint32_t)p->irr << 8) |\n           ((uint32_t)p->imr << 16) | ((uint32_t)p->isr << 24);\n",
+ [
+  69,
+  70
+ ],
+ [
+  148,
+  153
+ ],
+ "\t\tif (irq == 0) isr0_start_us = get_uticks();\n",
+ [
+  154,
+  168
+ ],
+ "\t\t/*\n\t\t * Nothing is pending any more, so there is nothing to deliver.\n\t\t *\n\t\t * This used to synthesise the 8259's spurious IRQ 7.  On real\n\t\t * hardware that only happens when the request disappears inside\n\t\t * the INTA cycle itself, a window of nanoseconds; INTR is a\n\t\t * level, so a request withdrawn or masked before then simply\n\t\t * deasserts it and the CPU never takes an interrupt at all.\n\t\t *\n\t\t * Here cpu->intr is a sticky latch and the acknowledge can\n\t\t * follow the raise by thousands of guest instructions, so that\n\t\t * window is the whole gap between them - and a driver probing\n\t\t * for its Sound Blaster masks and unmasks the candidate IRQs\n\t\t * right across it.  The driver then sees INT 0Fh, concludes the\n\t\t * card is on IRQ 7 and hooks that vector; the real IRQ 5 is\n\t\t * never acknowledged at base+0x0e, the card holds its line high,\n\t\t * and the edge-triggered 8259 can never produce another edge.\n\t\t * That is the \"plays for a moment, then freezes\" report.\n\t\t *\n\t\t * Returning -1 makes INTR behave like the level it is: the\n\t\t * caller delivers nothing.\n\t\t */\n\t\tg_pic_withdrawn++;\n\t\tpic_update_irq(s);\n",
+ [
+  106,
+  107
+ ],
+ [
+  133,
+  133
+ ],
+ [
+  174,
+  238
+ ],
+ "\t\t\t\t\tif (irq == 0 && s == &s->pics_state->pics[0] && isr0_start_us) {\n\t\t\t\t\t\tg_isr0_us_total += get_uticks() - isr0_start_us;\n\t\t\t\t\t\tg_isr0_count++;\n\t\t\t\t\t\tisr0_start_us = 0;\n\t\t\t\t\t}\n",
+ [
+  239,
+  364
+ ]
+]

@@ -1,0 +1,35 @@
+[
+ [
+  1,
+  20
+ ],
+ [
+  22,
+  23
+ ],
+ "#include \"../voodoo_port.h\"\n",
+ [
+  36,
+  119
+ ],
+ "    if (read_addr > voodoo->fb_mask - (sizeof(temp) - 1))\n",
+ [
+  121,
+  171
+ ],
+ "    if (read_addr > voodoo->fb_mask - (sizeof(temp) - 1))\n",
+ [
+  173,
+  580
+ ],
+ "    voodoo_port_vram_written(voodoo, write_addr, 4);\n    voodoo_port_vram_written(voodoo, write_addr_aux, 4);\n",
+ [
+  581,
+  801
+ ],
+ "    voodoo_port_vram_written(voodoo, write_addr, 4);\n    voodoo_port_vram_written(voodoo, write_addr_aux, 4);\n",
+ [
+  802,
+  901
+ ]
+]

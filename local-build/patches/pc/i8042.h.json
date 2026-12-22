@@ -1,0 +1,11 @@
+[
+ [
+  1,
+  17
+ ],
+ "void ps2_mouse_report(PS2MouseState *s);\n",
+ [
+  18,
+  37
+ ]
+]

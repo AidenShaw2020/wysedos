@@ -1,0 +1,1105 @@
+[
+ [
+  1,
+  31
+ ],
+ "#include \"blockdev.h\"\n",
+ [
+  34,
+  344
+ ],
+ "#define SENSE_MEDIUM_ERROR    3\n/* The sector could not be read: what a drive says about a scratch, and what\n * this says when the host's read came up short.  See xfer_short(). */\n#define ASC_UNRECOVERED_READ  0x11\n",
+ [
+  345,
+  348
+ ],
+ "/* Measuring how long the guest waits on the card; see the disk note in kernel.cpp. */\nuint64_t g_ide_us, g_ide_bytes, g_ide_calls, g_ide_max_us, g_ide_seek_us, g_ide_seeks;\n/* Time spent making written sectors durable, and the longest single write\n * and flush: an SD card that sits on a write for a second stops the whole\n * machine for that second, timer included. */\nuint64_t g_ide_sync_us, g_ide_syncs, g_ide_sync_max_us, g_ide_write_max_us;\nuint64_t g_ide_write_us, g_ide_write_bytes, g_ide_writes;\n",
+ [
+  296,
+  296
+ ],
+ " * Writes the host would not take, and reads it could not give.\n",
+ [
+  15,
+  15
+ ],
+ " * Every one of these is a sector the guest believes is on the disk and is\n * not, or a sector it was handed that the drive never produced.  Nothing\n * upstream of here can tell: a file system finds out much later, when it\n * reads back what it wrote.  So they are counted, and the count is reported\n * with the exception ring - a Windows installation that dies in a different\n * place every time is exactly the shape of a disk that loses writes.\n",
+ [
+  23,
+  23
+ ],
+ "uint32_t g_ide_write_lost, g_ide_read_short;\nuint32_t g_ide_seek_failed, g_ide_sync_failed;\n/* Which ATA commands the guest has issued, so a question about what a driver\n * actually does can be answered rather than assumed. */\nuint32_t g_ide_cmd_hist[256];\nuint32_t g_ide_activity;\n",
+ [
+  1,
+  1
+ ],
+ " * Task-file writes that reached a drive other than the one the next command\n * went to.  The task file is one set of registers on the cable, and both\n * devices latch every write to it; this used to keep a copy per drive and\n * store only into the selected one - or nowhere, with an absent slave\n * selected.  A driver that probes the slave and then writes count and LBA\n * before selecting the master would have run its command on stale\n * registers.  The count says whether a guest actually does that.\n",
+ [
+  23,
+  23
+ ],
+ "uint32_t g_ide_tf_unselected;\n/* Commands that ended in ERR, which is what a driver gives up on. */\nuint32_t g_ide_cmd_errors;\nuint64_t time_us_64(void);\n",
+ [
+  24,
+  24
+ ],
+ [
+  1,
+  1
+ ],
+ " * The last commands the disks were given, and what they answered.\n",
+ [
+  5,
+  5
+ ],
+ " * Recorded at issue with the registers the command ran on, and completed\n * when the command finishes, so an entry says both what was asked and how\n * the drive replied - which is the question when a driver declares a disk\n * unusable.  Asked for over the serial link with the exception ring.\n",
+ [
+  23,
+  23
+ ],
+ "#define IDE_TRACE_N 64\ntypedef struct {\n    uint32_t t_ms;\n    uint8_t  bus, drive, cmd, feature, nsector, sector, lcyl, hcyl, select;\n    uint8_t  st_issue, st_end, err_end;\n    uint8_t  done, stale;\n} IDETrace;\nstatic IDETrace ide_trace[IDE_TRACE_N];\nstatic unsigned ide_trace_head;   /* next slot to write */\nstatic IDETrace *ide_trace_open[2][2];  /* per bus, per drive: running entry */\n",
+ [
+  24,
+  24
+ ],
+ [
+  24,
+  24
+ ],
+ [
+  349,
+  361
+ ],
+ "    /* BIOS geometry (HDD only); translated heads may exceed ATA's 4-bit\n     * device/head register. Keep that translation out of IDENTIFY CHS. */\n",
+ [
+  363,
+  364
+ ],
+ "    /*\n     * How many sectors this command hands over between one DRQ and the next.\n     *\n     * Not the same number as mult_sectors, which is what SET MULTIPLE MODE\n     * established and what IDENTIFY word 59 reports.  READ SECTORS transfers\n     * one sector per DRQ whatever multiple mode is set to, and it used to say\n     * so by writing 1 into mult_sectors - which also told the drive it had\n     * been reconfigured.  The BIOS reads with plain READ SECTORS, so by the\n     * time any driver ran, the drive had quietly forgotten the block size it\n     * had been reporting, and a later READ MULTIPLE handed over one sector\n     * per DRQ and raised one interrupt per sector where the driver had been\n     * promised one per four.  The data still arrives - the next block is\n     * armed in the same breath, so a REP INSW simply carries on - but the\n     * interrupts no longer match, and a driver that counts them is being\n     * told something that is not true about the drive it configured.\n     */\n    int xfer_block;\n    /*\n     * The geometry CHS addresses are decoded with.  Starts as the drive's\n     * own and is what INITIALIZE DEVICE PARAMETERS changes: a driver that\n     * tells the drive \"16 heads, 63 sectors\" and then addresses it in CHS\n     * means that translation, not whatever the image header said.\n     */\n    int cur_heads, cur_sectors;\n",
+ [
+  365,
+  380
+ ],
+ "    /* A read during this transfer did not deliver what was asked for.  The\n     * guest is told at the end of it; see xfer_short(). */\n    uint8_t  xfer_bad;\n    /* A write command's sectors, gathered until it ends; see\n     * ide_wcache_put(). */\n    uint8_t *wcache;\n    int      wcache_len;\n    /* A read command's sectors, fetched in one piece at its start; see\n     * ide_sector_read(). */\n    uint8_t *rcache;\n    int      rcache_active, rcache_off, rcache_valid, rcache_sectors;\n    int64_t  rcache_lba;\n",
+ [
+  381,
+  382
+ ],
+ "    BlockDev *dev;          /* where this drive's sectors are; blockdev.h */\n",
+ [
+  384,
+  389
+ ],
+ "    int      readonly;          /* Circle PC profile: backing image is FA_READ */\n",
+ [
+  390,
+  390
+ ],
+ "    /* ATA PIO data-out processing is separate from the CPU's data-port\n     * instruction. REP OUTS must not collapse the advertised bus cycles. */\n    uint8_t pio_mode;\n    uint8_t pio_write_started;\n    uint8_t pio_write_pending;\n    uint64_t pio_write_due;\n",
+ [
+  391,
+  410
+ ],
+ "    /* Under which selection task-file registers were written since the\n     * last command: bit 0 master, bit 1 slave, bit 2 an absent drive. */\n    uint8_t  tf_written_under;\n",
+ [
+  411,
+  418
+ ],
+ "static void ide_sector_write_complete(IDEState *s);\n",
+ [
+  419,
+  440
+ ],
+ "static int ide_physical_heads(const IDEState *s)\n",
+ [
+  442,
+  442
+ ],
+ "    return s->heads > 16 ? 16 : s->heads;\n",
+ [
+  437,
+  438
+ ],
+ "static int ide_physical_cylinders(const IDEState *s)\n",
+ [
+  442,
+  442
+ ],
+ "    if (s->heads <= 16) return s->cylinders;\n    int64_t cylinders = s->nb_sectors / (ide_physical_heads(s) * s->sectors);\n    return cylinders > 16383 ? 16383 : cylinders < 2 ? 2 : (int)cylinders;\n",
+ [
+  437,
+  438
+ ],
+ "static int ide_bus_idx(const IDEState *s)   { return s->ide_if->irq == 15; }\nstatic int ide_drive_idx(const IDEState *s) { return s->ide_if->drives[1] == s; }\n",
+ [
+  438,
+  438
+ ],
+ "static void ide_trace_begin(IDEState *s, int cmd, int stale)\n",
+ [
+  442,
+  442
+ ],
+ "    IDETrace *e = &ide_trace[ide_trace_head++ % IDE_TRACE_N];\n    e->t_ms    = (uint32_t)(time_us_64() / 1000);\n    e->bus     = ide_bus_idx(s);\n    e->drive   = ide_drive_idx(s);\n    e->cmd     = cmd;\n    e->feature = s->feature;\n    e->nsector = s->nsector;\n    e->sector  = s->sector;\n    e->lcyl    = s->lcyl;\n    e->hcyl    = s->hcyl;\n    e->select  = s->select;\n    e->st_issue = e->st_end = s->status;\n    e->err_end = s->error;\n    e->done    = 0;\n    e->stale   = stale;\n    ide_trace_open[e->bus][e->drive] = e;\n",
+ [
+  437,
+  438
+ ],
+ "/* The drive has said something: keep the latest, close the entry once the\n * command has nothing more to transfer. */\nstatic void ide_trace_note(IDEState *s)\n",
+ [
+  442,
+  442
+ ],
+ "    IDETrace *e = ide_trace_open[ide_bus_idx(s)][ide_drive_idx(s)];\n    if (!e) return;\n    e->st_end  = s->status;\n    e->err_end = s->error;\n    if (!(s->status & DRQ_STAT)) {\n        e->done = 1;\n        if (s->status & ERR_STAT) g_ide_cmd_errors++;\n        ide_trace_open[ide_bus_idx(s)][ide_drive_idx(s)] = NULL;\n",
+ [
+  451,
+  453
+ ],
+ "int ide_trace_line(int i, char *buf, int size)\n",
+ [
+  455,
+  455
+ ],
+ "    if (i < 0 || i >= IDE_TRACE_N || (unsigned)i >= ide_trace_head) return 0;\n    const unsigned n = ide_trace_head < IDE_TRACE_N ? ide_trace_head : IDE_TRACE_N;\n    const IDETrace *e = &ide_trace[(ide_trace_head - n + i) % IDE_TRACE_N];\n    return snprintf(buf, size,\n        \"%lu.%03lus %s%s cmd=%02x f=%02x n=%02x s=%02x c=%02x%02x d=%02x \"\n        \"| st %02x -> %02x err=%02x%s%s\",\n        (unsigned long)(e->t_ms / 1000), (unsigned long)(e->t_ms % 1000),\n        e->bus ? \"sec\" : \"pri\", e->drive ? \"-slave\" : \"-master\",\n        e->cmd, e->feature, e->nsector, e->sector, e->hcyl, e->lcyl, e->select,\n        e->st_issue, e->st_end, e->err_end,\n        e->done ? \"\" : \" (open)\", e->stale ? \" STALE-TF\" : \"\");\n",
+ [
+  458,
+  459
+ ],
+ [
+  441,
+  443
+ ],
+ "    ide_trace_note(s);\n",
+ [
+  444,
+  453
+ ],
+ "uint32_t g_ide_pio_write_blocks;\nuint64_t g_ide_pio_write_wait_us;\n",
+ [
+  453,
+  453
+ ],
+ "void ide_poll(IDEIFState *bus)\n",
+ [
+  455,
+  455
+ ],
+ "    if (!bus) return;\n    for (int i = 0; i < 2; ++i) {\n        IDEState *drive = bus->drives[i];\n        if (drive && drive->pio_write_pending && time_us_64() >= drive->pio_write_due) {\n            drive->pio_write_pending = 0;\n            ide_sector_write_complete(drive);\n",
+ [
+  672,
+  673
+ ],
+ [
+  692,
+  693
+ ],
+ [
+  454,
+  522
+ ],
+ "    if (!blk_present(s->dev)) return 0;\n    return (int64_t)(blk_size(s->dev) - s->start_offset) / SECTOR_SIZE;\n",
+ [
+  525,
+  583
+ ],
+ "        (unsigned long)pos, blk_present(s->dev) ? \"ok\" : \"NULL\");\n    blk_seek(s->dev, pos);\n",
+ [
+  586,
+  739
+ ],
+ "    stw(tab+1,  ide_physical_cylinders(s));\n    stw(tab+3,  ide_physical_heads(s));\n",
+ [
+  742,
+  747
+ ],
+ "    padstr((char *)(tab+27), \"X86Pi HARDDISK\", 40);\n",
+ [
+  749,
+  753
+ ],
+ "    /* Words 54-58 are the translation in force, and word 53 says so. */\n    stw(tab+53, 1);\n    uint32_t cur_cyls = s->nb_sectors / (s->cur_heads * s->cur_sectors);\n    if (cur_cyls > 16383) cur_cyls = 16383;\n    stw(tab+54, cur_cyls);\n    stw(tab+55, s->cur_heads);\n    stw(tab+56, s->cur_sectors);\n    uint32_t oldsize = cur_cyls * s->cur_heads * s->cur_sectors;\n",
+ [
+  758,
+  779
+ ],
+ "    padstr((char *)(tab+27), \"X86Pi CD-ROM\", 40);\n",
+ [
+  781,
+  803
+ ],
+ "        sector_num = ((s->hcyl << 8) | s->lcyl) * s->cur_heads * s->cur_sectors\n                   + (s->select & 0x0f) * s->cur_sectors\n",
+ [
+  806,
+  818
+ ],
+ "        uint32_t cyl = sector_num / (s->cur_heads * s->cur_sectors);\n        uint32_t r   = sector_num % (s->cur_heads * s->cur_sectors);\n",
+ [
+  821,
+  822
+ ],
+ "        s->select = (s->select & 0xf0) | ((r / s->cur_sectors) & 0x0f);\n        s->sector = (r % s->cur_sectors) + 1;\n",
+ [
+  825,
+  834
+ ],
+ "        s->rcache_active = 0;\n",
+ [
+  835,
+  836
+ ],
+ "        ide_trace_note(s);\n",
+ [
+  837,
+  845
+ ],
+ "    int max = s->xfer_block > 0 ? s->xfer_block : 1;\n",
+ [
+  847,
+  849
+ ],
+ [
+  683,
+  683
+ ],
+ "        const uint64_t t0 = time_us_64();\n        if (blk_seek(s->dev, pos) < 0) {\n            g_ide_seek_failed++;\n            ide_transfer_stop(s);\n",
+ [
+  1257,
+  1257
+ ],
+ "            ide_set_irq(s);\n            return;\n",
+ [
+  1210,
+  1210
+ ],
+ "        g_ide_seek_us += time_us_64() - t0; g_ide_seeks++;\n",
+ [
+  1229,
+  1229
+ ],
+ "    /*\n     * The whole command from the card in one read.\n     *\n     * The guest takes a read a sector at a time, and each sector was its\n     * own read from the SD card: 21878 of them, 10.6 MB in 5.6 s while\n     * Windows 95 booted, the card's fixed cost per read paid every 512\n     * bytes.  The first batch of a command now fetches every sector the\n     * command asks for, and the rest are served from here.  The buffer\n     * lives only as long as the command, so no write can make it stale.\n     */\n",
+ [
+  1542,
+  1542
+ ],
+ "        if (!(s->rcache_active && sector_num >= s->rcache_lba &&\n              sector_num + n <= s->rcache_lba + s->rcache_sectors)) {\n            const int total = s->nsector ? s->nsector : 256;\n            if (!s->rcache) s->rcache = malloc(256 * SECTOR_SIZE);\n            s->rcache_active = 0;\n            if (s->rcache) {\n                const uint64_t t0 = time_us_64();\n                const int br = blk_read(s->dev, s->rcache, (unsigned)(total * SECTOR_SIZE));\n                const uint64_t dt = time_us_64() - t0;\n                g_ide_us += dt; g_ide_calls++;\n                if (dt > g_ide_max_us) g_ide_max_us = dt;\n                s->rcache_lba = sector_num;\n                s->rcache_sectors = total;\n                s->rcache_valid = br < 0 ? 0 : br;\n                s->rcache_active = 1;\n",
+ [
+  1187,
+  1187
+ ],
+ [
+  1198,
+  1198
+ ],
+ "        if (s->rcache_active)\n            s->rcache_off = (int)(sector_num - s->rcache_lba) * SECTOR_SIZE;\n",
+ [
+  1229,
+  1229
+ ],
+ [
+  1231,
+  1231
+ ],
+ [
+  897,
+  898
+ ],
+ [
+  854,
+  859
+ ],
+ [
+  296,
+  296
+ ],
+ " * Written sectors are made durable once the disk goes quiet, not after\n * every batch.\n",
+ [
+  15,
+  15
+ ],
+ " * The sectors themselves are already on the card when blk_write() returns:\n * the IDE path writes whole aligned sectors, and FatFS sends those straight\n * to the medium.  What f_sync() adds is the file's directory entry - a\n * second write, to a different place, with the full latency of an SD card\n * behind it.  Done per batch it cost 25-40 ms each time, with the guest\n * stopped for all of it: Windows 95 booting spent whole 50-70 ms turns of\n * the main loop on a few thousand instructions and a flush, and the timer\n * had to drop what it could not deliver.\n",
+ [
+  15,
+  15
+ ],
+ " * So a write only marks the drive, and ide_sync_idle() flushes it half a\n * second after the last one - or at once when the guest asks with FLUSH\n * CACHE, when the machine is reset, and when it switches itself off.\n",
+ [
+  23,
+  23
+ ],
+ "#define IDE_DIRTY_MAX 4\n#define IDE_SYNC_IDLE_US 500000u\nstatic BlockDev *ide_dirty[IDE_DIRTY_MAX];\nstatic uint64_t ide_dirty_since_us;\n",
+ [
+  24,
+  24
+ ],
+ "static void ide_mark_dirty(BlockDev *dev)\n",
+ [
+  46,
+  46
+ ],
+ "    ide_dirty_since_us = time_us_64();\n    for (int i = 0; i < IDE_DIRTY_MAX; i++) {\n        if (ide_dirty[i] == dev) return;\n        if (!ide_dirty[i]) { ide_dirty[i] = dev; return; }\n",
+ [
+  50,
+  50
+ ],
+ "    /* No room: this one cannot wait. */\n    blk_sync(dev);\n",
+ [
+  70,
+  70
+ ],
+ [
+  74,
+  74
+ ],
+ "void ide_sync_idle(int force)\n",
+ [
+  46,
+  46
+ ],
+ "    if (!ide_dirty[0]) return;\n    if (!force && time_us_64() - ide_dirty_since_us < IDE_SYNC_IDLE_US) return;\n    for (int i = 0; i < IDE_DIRTY_MAX && ide_dirty[i]; i++) {\n        const uint64_t t0 = time_us_64();\n        /* A drive ejected meanwhile was flushed by its f_close(). */\n        if (blk_present(ide_dirty[i]) && blk_sync(ide_dirty[i]) < 0)\n            g_ide_sync_failed++;\n        const uint64_t dt = time_us_64() - t0;\n        g_ide_sync_us += dt; g_ide_syncs++;\n        if (dt > g_ide_sync_max_us) g_ide_sync_max_us = dt;\n        ide_dirty[i] = NULL;\n",
+ [
+  50,
+  50
+ ],
+ [
+  70,
+  70
+ ],
+ [
+  74,
+  74
+ ],
+ [
+  110,
+  110
+ ],
+ " * A write command reaches the card in one piece.\n",
+ [
+  15,
+  15
+ ],
+ " * The guest hands over a write a sector at a time - Windows 95's driver\n * does not use WRITE MULTIPLE, so every DRQ block is 512 bytes - and each\n * went to the SD card as a write of its own: 2346 of them, 1.2 MB in three\n * seconds while Windows booted, 1.3 ms each and up to 59 ms, with the guest\n * stopped for every one.  A card pays a fixed cost per write far above the\n * cost of the bytes, so the sectors of a command are now gathered here and\n * written together when the command ends.  A command is at most 256\n * sectors, which is the size of the buffer.\n",
+ [
+  15,
+  15
+ ],
+ " * The data is on the card before the guest is told the command finished,\n * as before - only the pieces are fewer.  A command the guest abandons (a\n * new command, a reset) has what it sent written first.\n",
+ [
+  23,
+  23
+ ],
+ "#define IDE_WCACHE_MAX (256 * SECTOR_SIZE)\n",
+ [
+  24,
+  24
+ ],
+ "static int ide_wcache_flush(IDEState *s)\n",
+ [
+  46,
+  46
+ ],
+ "    if (!s->wcache_len) return 0;\n    const int len = s->wcache_len;\n    s->wcache_len = 0;\n    const uint64_t t0 = time_us_64();\n    const int ok = blk_write(s->dev, s->wcache, (unsigned)len) == len;\n    const uint64_t dt = time_us_64() - t0;\n    if (dt > g_ide_write_max_us) g_ide_write_max_us = dt;\n    g_ide_write_us += dt; g_ide_write_bytes += len; g_ide_writes++;\n    ide_mark_dirty(s->dev);\n    if (!ok) { g_ide_write_lost++; return -1; }\n",
+ [
+  1745,
+  1747
+ ],
+ "static void ide_wcache_put(IDEState *s, const uint8_t *buf, int len)\n",
+ [
+  1752,
+  1752
+ ],
+ "    if (!s->wcache) s->wcache = malloc(IDE_WCACHE_MAX);\n    if (!s->wcache) {                     /* no memory: write it through */\n        if (blk_write(s->dev, buf, (unsigned)len) != len) {\n            g_ide_write_lost++;\n            s->xfer_bad = 1;\n",
+ [
+  1810,
+  1810
+ ],
+ [
+  62,
+  62
+ ],
+ [
+  50,
+  50
+ ],
+ "    if (s->wcache_len + len > IDE_WCACHE_MAX && ide_wcache_flush(s) < 0)\n        s->xfer_bad = 1;\n    memcpy(s->wcache + s->wcache_len, buf, (size_t)len);\n    s->wcache_len += len;\n",
+ [
+  70,
+  70
+ ],
+ [
+  74,
+  74
+ ],
+ "static void ide_pio_write_begin(IDEState *s)\n",
+ [
+  46,
+  46
+ ],
+ "    static const unsigned cycle_ns[3] = {600, 383, 240};\n    if (s->pio_write_started) return;\n    s->pio_write_started = 1;\n    /* ATA-3 table22: a PIO cycle transfers one 16-bit word. Use the\n     * negotiated mode, including for the CPU's accelerated string path. */\n    s->pio_write_due = time_us_64() +\n        ((uint64_t)s->xfer_sectors * 256 * cycle_ns[s->pio_mode] + 999) / 1000;\n",
+ [
+  70,
+  70
+ ],
+ [
+  74,
+  74
+ ],
+ "/* Last CPU data-port write: DRQ is gone, and processing happens outside\n * that instruction. ATA-3 section8.4 requires BSY while processing a block;\n * only completion may publish the next DRQ or command-complete interrupt. */\n",
+ [
+  861,
+  862
+ ],
+ "    ide_pio_write_begin(s);\n    s->status = READY_STAT | SEEK_STAT | BUSY_STAT;\n    s->pio_write_pending = 1;\n    ++g_ide_pio_write_blocks;\n    uint64_t now = time_us_64();\n    if (s->pio_write_due > now) g_ide_pio_write_wait_us += s->pio_write_due - now;\n",
+ [
+  858,
+  859
+ ],
+ "static void ide_sector_write_complete(IDEState *s)\n",
+ [
+  862,
+  862
+ ],
+ "    s->pio_write_started = 0;\n",
+ [
+  863,
+  864
+ ],
+ "    ide_mark_dirty(s->dev);\n",
+ [
+  866,
+  869
+ ],
+ "        if (ide_wcache_flush(s) < 0) {\n            s->status = READY_STAT | SEEK_STAT | ERR_STAT;\n            s->error  = ABRT_ERR;\n        } else\n",
+ [
+  870,
+  875
+ ],
+ "        int max = s->xfer_block > 0 ? s->xfer_block : 1;\n",
+ [
+  877,
+  890
+ ],
+ "    int max = s->xfer_block > 0 ? s->xfer_block : 1;\n",
+ [
+  892,
+  894
+ ],
+ [
+  683,
+  683
+ ],
+ "        const uint64_t t0 = time_us_64();\n        if (blk_seek(s->dev, pos) < 0) {\n            g_ide_seek_failed++;\n            ide_transfer_stop(s);\n",
+ [
+  1257,
+  1257
+ ],
+ "            ide_set_irq(s);\n            return;\n",
+ [
+  1210,
+  1210
+ ],
+ "        g_ide_seek_us += time_us_64() - t0; g_ide_seeks++;\n",
+ [
+  1229,
+  1229
+ ],
+ [
+  1231,
+  1231
+ ],
+ [
+  897,
+  900
+ ],
+ "    s->pio_write_started = 0;\n",
+ [
+  901,
+  906
+ ],
+ [
+  1682,
+  1682
+ ],
+ "    ide_trace_note(s);\n",
+ [
+  1685,
+  1686
+ ],
+ [
+  1704,
+  1704
+ ],
+ [
+  911,
+  929
+ ],
+ "    atapi_tlog_cmd(packet, s->sense_key, blk_present(s->dev) ? 1 : 0,\n",
+ [
+  931,
+  935
+ ],
+ "            if (blk_present(s->dev) && ide_cd_total_sectors(s) > 0)\n",
+ [
+  937,
+  941
+ ],
+ "            if (blk_present(s->dev) && ide_cd_total_sectors(s) > 0)\n",
+ [
+  943,
+  1027
+ ],
+ "            if (!blk_present(s->dev) || ide_cd_total_sectors(s) == 0) {\n",
+ [
+  1029,
+  1051
+ ],
+ "            if (!blk_present(s->dev) || ide_cd_total_sectors(s) == 0) {\n",
+ [
+  1053,
+  1171
+ ],
+ "        padstr8(buf+8,  8,  \"X86Pi\");\n        padstr8(buf+16, 16, \"X86Pi CD-ROM\");\n",
+ [
+  1174,
+  1235
+ ],
+ [
+  296,
+  296
+ ],
+ " * A sector range the drive does not have is refused with IDNF, as a drive\n * refuses it.  Letting it through was worse than wrong: a file-backed image\n * seeks past its end and the write that follows grows the file.\n",
+ [
+  299,
+  299
+ ],
+ "static int ide_range_ok(IDEState *s)\n",
+ [
+  425,
+  425
+ ],
+ "    const int64_t first = ide_get_sector(s);\n    const int n = s->nsector ? s->nsector : 256;\n    if (first >= 0 && first + n <= s->nb_sectors) return 1;\n",
+ [
+  456,
+  456
+ ],
+ "    s->error  = ID_ERR | ABRT_ERR;\n",
+ [
+  498,
+  498
+ ],
+ [
+  1745,
+  1747
+ ],
+ [
+  1236,
+  1237
+ ],
+ "    if (s->wcache_len) ide_wcache_flush(s);   /* an abandoned write */\n    s->rcache_active = 0;\n    if (s->drive_kind == IDE_HD) g_ide_cmd_hist[val & 0xff]++;\n    g_ide_activity++;\n    s->error = 0;\n",
+ [
+  1238,
+  1249
+ ],
+ "        /* INITIALIZE DEVICE PARAMETERS: sectors per track in the count,\n         * heads less one in the low bits of the device register. */\n        if (!s->nsector) { ide_abort_command(s); ide_set_irq(s); break; }\n        s->cur_sectors = s->nsector & 0xff;\n        s->cur_heads   = (s->select & 0x0f) + 1;\n",
+ [
+  1252,
+  1254
+ ],
+ "    case WIN_RECAL ... WIN_RECAL + 0x0f:\n    case WIN_SEEK ... WIN_SEEK + 0x0f:\n    case WIN_FLUSH_CACHE:\n    case WIN_STANDBYNOW1: case WIN_IDLEIMMEDIATE:\n    case WIN_STANDBY: case WIN_SETIDLE1:\n    case WIN_STANDBYNOW2: case WIN_STANDBY2: case WIN_SETIDLE2:\n        if (val == WIN_FLUSH_CACHE) ide_sync_idle(1);\n        if (val == WIN_FLUSH_CACHE && blk_sync(s->dev) < 0) {\n            g_ide_sync_failed++;\n            s->status = READY_STAT | ERR_STAT;\n            s->error  = ABRT_ERR;\n",
+ [
+  1208,
+  1208
+ ],
+ "            s->status = READY_STAT | SEEK_STAT;\n",
+ [
+  1210,
+  1210
+ ],
+ [
+  1247,
+  1248
+ ],
+ "    case WIN_DIAGNOSE:\n        /* Both devices run it and both come back with their signature;\n         * device 0 reports, 0x01 meaning it passed and device 1 is absent\n         * or passed too. */\n",
+ [
+  1425,
+  1425
+ ],
+ "            IDEState *d = s->ide_if->drives[i];\n            if (!d) continue;\n            ide_set_signature(d);\n            d->error  = 0x01;\n            d->status = READY_STAT | SEEK_STAT;\n",
+ [
+  1428,
+  1428
+ ],
+ "        s->ide_if->cur_drive = s->ide_if->drives[0] ? s->ide_if->drives[0] : s;\n        ide_set_irq(s->ide_if->cur_drive);\n",
+ [
+  1407,
+  1407
+ ],
+ "    case WIN_VERIFY:\n    case WIN_VERIFY_ONCE:\n        /* The drive reads the sectors and hands over nothing.  The image\n         * cannot fail a read in a way worth imitating here, so it is the\n         * range that decides. */\n        if (!ide_range_ok(s)) break;\n        ide_set_sector(s, ide_get_sector(s) + (s->nsector ? s->nsector : 256) - 1);\n        s->nsector = 0;\n",
+ [
+  1309,
+  1309
+ ],
+ [
+  1311,
+  1312
+ ],
+ [
+  1255,
+  1264
+ ],
+ "        if (!ide_range_ok(s)) break;\n        s->xfer_block = 1;\n",
+ [
+  1266,
+  1269
+ ],
+ "        if (!ide_range_ok(s)) break;\n        s->xfer_block = 1;\n        if (s->readonly) { ide_abort_command(s); ide_set_irq(s); }\n        else ide_sector_write(s);\n",
+ [
+  1272,
+  1274
+ ],
+ "        if (!ide_range_ok(s)) break;\n        s->xfer_block = s->mult_sectors;\n",
+ [
+  1275,
+  1278
+ ],
+ "        if (!ide_range_ok(s)) break;\n        s->xfer_block = s->mult_sectors;\n        if (s->readonly) { ide_abort_command(s); ide_set_irq(s); }\n        else ide_sector_write(s);\n",
+ [
+  1280,
+  1292
+ ],
+ "        if (s->feature == 0x03) {\n            if (s->nsector == 0 || s->nsector == 1) {\n                s->pio_mode = 2; /* Vendor default: highest original PIO mode. */\n            } else if (s->nsector >= 0x08 && s->nsector <= 0x0a) {\n                s->pio_mode = s->nsector & 7;\n            } else {\n                /* IDENTIFY advertises neither DMA nor IORDY PIO3/4. */\n                ide_abort_command(s);\n                ide_set_irq(s);\n",
+ [
+  1186,
+  1187
+ ],
+ [
+  1198,
+  1198
+ ],
+ [
+  1252,
+  1254
+ ],
+ [
+  1224,
+  1224
+ ],
+ [
+  1297,
+  1351
+ ],
+ "    /*\n     * Registers 1-6 are one task file on the cable, and both devices latch\n     * every write to it whichever of them is selected.  See\n     * g_ide_tf_unselected for what keeping them per drive used to cost.\n     */\n    if (addr >= 1 && addr <= 5)\n        s1->tf_written_under |= !s ? 4 : s == s1->drives[1] ? 2 : 1;\n    for (int i = 0; i < 2; i++) {\n        IDEState *d = s1->drives[i];\n        if (!d) continue;\n        /* A busy device must not latch a new task file, including while\n         * the other device on the cable is selected. */\n        if (d->status & BUSY_STAT) continue;\n        switch (addr) {\n        case 1: d->feature = val; break;\n        case 2: d->nsector = val; break;\n        case 3: d->sector  = val; break;\n        case 4: d->lcyl    = val; break;\n        case 5: d->hcyl    = val; break;\n        case 6: d->select  = (val & ~0x10) | 0xa0 | (i << 4); break;\n",
+ [
+  1428,
+  1428
+ ],
+ [
+  1434,
+  1434
+ ],
+ [
+  1437,
+  1437
+ ],
+ [
+  1352,
+  1352
+ ],
+ [
+  1369,
+  1370
+ ],
+ [
+  1373,
+  1373
+ ],
+ [
+  1375,
+  1376
+ ],
+ "        if (s->status & BUSY_STAT) break;\n        if (s->drive_kind == IDE_CD) {\n",
+ [
+  1378,
+  1378
+ ],
+ [
+  1208,
+  1208
+ ],
+ "            /* Under the old per-drive registers, anything written while\n             * another drive or none was selected would have missed this\n             * command. */\n            const int mine = s == s1->drives[1] ? 2 : 1;\n            const int stale = (s1->tf_written_under & ~mine) != 0;\n            if (stale) g_ide_tf_unselected++;\n            ide_trace_begin(s, val, stale);\n",
+ [
+  1380,
+  1380
+ ],
+ "            ide_trace_note(s);\n",
+ [
+  1428,
+  1428
+ ],
+ "        s1->tf_written_under = 0;\n",
+ [
+  1407,
+  1407
+ ],
+ [
+  1400,
+  1400
+ ],
+ [
+  1407,
+  1408
+ ],
+ [
+  1410,
+  1411
+ ],
+ [
+  1385,
+  1426
+ ],
+ "            if (s) {\n                s->pio_write_pending = 0;\n                s->pio_write_started = 0;\n                s->pio_mode = 2;\n                if (s->wcache_len) ide_wcache_flush(s);\n                s->xfer_left = 0;\n                s->xfer_is_write = 0;\n                s->xfer_done = ide_transfer_stop;\n                s->status = BUSY_STAT | SEEK_STAT; s->error = 0x01;\n",
+ [
+  1187,
+  1187
+ ],
+ [
+  1198,
+  1198
+ ],
+ [
+  1429,
+  1462
+ ],
+ [
+  296,
+  296
+ ],
+ " * A read that came up short does not become data.\n",
+ [
+  15,
+  15
+ ],
+ " * blk_read() can fail or deliver less than was asked - a CD that is spinning\n * up, a drive that has just been given a new disc, a diskette with a bad\n * sector - and every one of these three paths used to ignore what it\n * returned and hand the guest whatever the buffer happened to hold.  Silent\n * rubbish, which is the worst answer of the three available: files copied\n * from a CD came out corrupt and what failed was whatever ran them later.\n",
+ [
+  15,
+  15
+ ],
+ " * So the rest is zeroed, which is at least defined, and the transfer is\n * marked.  What the guest is told comes at the end of the command, because\n * that is where a drive reports it.\n",
+ [
+  23,
+  23
+ ],
+ "static void xfer_short(IDEState *s, uint8_t *buf, int got, int want)\n",
+ [
+  46,
+  46
+ ],
+ "    if (got < 0) got = 0;\n    if (got < want) {\n        memset(buf + got, 0, (size_t)(want - got));\n        s->xfer_bad = 1;\n        g_ide_read_short++;\n",
+ [
+  50,
+  50
+ ],
+ [
+  70,
+  70
+ ],
+ [
+  74,
+  74
+ ],
+ "/* Serve a read from the command's buffer; 0 when there is none. */\nstatic int ide_rcache_take(IDEState *s, uint8_t *buf, int len)\n",
+ [
+  46,
+  46
+ ],
+ "    if (s->drive_kind != IDE_HD || !s->rcache_active) return 0;\n    int got = s->rcache_valid - s->rcache_off;\n    if (got < 0) got = 0;\n    if (got > len) got = len;\n    memcpy(buf, s->rcache + s->rcache_off, (size_t)got);\n    xfer_short(s, buf, got, len);\n    s->rcache_off += len;\n    g_ide_bytes += len;\n    return 1;\n",
+ [
+  70,
+  70
+ ],
+ [
+  74,
+  74
+ ],
+ [
+  1463,
+  1465
+ ],
+ "    if (xfer_from_file(s) && ide_rcache_take(s, buf, 2))\n",
+ [
+  1472,
+  1472
+ ],
+ [
+  1466,
+  1466
+ ],
+ "        br = (UINT)blk_read(s->dev, buf, 2);\n        xfer_short(s, buf, (int)br, 2);\n",
+ [
+  1468,
+  1483
+ ],
+ "    if (xfer_from_file(s) && ide_rcache_take(s, buf, 4))\n",
+ [
+  1486,
+  1486
+ ],
+ [
+  1484,
+  1484
+ ],
+ "        br = (UINT)blk_read(s->dev, buf, 4);\n        xfer_short(s, buf, (int)br, 4);\n",
+ [
+  1486,
+  1509
+ ],
+ "        if (s->xfer_bad) {\n            /* The backing store could not complete this transfer.  Tell the\n             * guest instead of acknowledging a short read or lost write. */\n            s->xfer_bad = 0;\n            s->xfer_done = 0;\n            if (s->drive_kind == IDE_CD) {\n                ide_atapi_cmd_error(s, SENSE_MEDIUM_ERROR, ASC_UNRECOVERED_READ);\n            } else {\n                s->status = READY_STAT | SEEK_STAT | ERR_STAT;\n                s->error = ABRT_ERR;\n                ide_transfer_stop(s);\n                ide_set_irq(s);\n",
+ [
+  1187,
+  1187
+ ],
+ "            return;\n",
+ [
+  1198,
+  1198
+ ],
+ [
+  1510,
+  1542
+ ],
+ "        ide_pio_write_begin(s);\n",
+ [
+  1543,
+  1543
+ ],
+ "        ide_wcache_put(s, buf, 2);\n",
+ [
+  1545,
+  1569
+ ],
+ "        ide_pio_write_begin(s);\n",
+ [
+  1570,
+  1570
+ ],
+ "        ide_wcache_put(s, buf, 4);\n",
+ [
+  1572,
+  1590
+ ],
+ "int ide_data_write_string(void *opaque, uint8_t *buf, int size, int count)\n",
+ [
+  1592,
+  1599
+ ],
+ "        if (len > 0) ide_pio_write_begin(s);\n        ide_wcache_put(s, buf, len);\n",
+ [
+  1608,
+  1608
+ ],
+ "        memcpy(s->atapi_buf + s->atapi_buf_pos, buf, len);\n",
+ [
+  1610,
+  1615
+ ],
+ "int ide_data_read_string(void *opaque, uint8_t *buf, int size, int count)\n",
+ [
+  1617,
+  1623
+ ],
+ "    if (xfer_from_file(s) && ide_rcache_take(s, buf, len)) {\n        /* served from the command's buffer */\n    } else if (xfer_from_file(s)) {\n",
+ [
+  1625,
+  1625
+ ],
+ "        const uint64_t t0 = time_us_64();\n        br = (UINT)blk_read(s->dev, buf, len);\n        xfer_short(s, buf, (int)br, len);\n        const uint64_t dt = time_us_64() - t0;\n        g_ide_us += dt; g_ide_bytes += len; g_ide_calls++;\n        if (dt > g_ide_max_us) g_ide_max_us = dt;\n",
+ [
+  1633,
+  1633
+ ],
+ "        memcpy(buf, s->atapi_buf + s->atapi_buf_pos, len);\n",
+ [
+  1635,
+  1644
+ ],
+ "static IDEState *ide_hddrive_init(IDEIFState *ide_if, BlockDev *dev, int attached,\n",
+ [
+  1646,
+  1654
+ ],
+ "    s->pio_mode   = 2;\n#if defined(CIRCLE_BUILD) && !defined(CIRCLE_DISK_WRITE)\n    s->readonly   = 1;\n",
+ [
+  73,
+  73
+ ],
+ [
+  1655,
+  1657
+ ],
+ "    if (attached) { s->dev = dev; }\n",
+ [
+  1657,
+  1657
+ ],
+ [
+  1660,
+  1660
+ ],
+ [
+  1662,
+  1664
+ ],
+ [
+  1669,
+  1677
+ ],
+ "    s->cur_heads    = ide_physical_heads(s);\n    s->cur_sectors  = s->sectors;\n",
+ [
+  1678,
+  1678
+ ],
+ "    s->xfer_block   = 1;\n",
+ [
+  1679,
+  1749
+ ],
+ "int ide_attach_ata(IDEIFState *s, int drive, BlockDev *dev,\n",
+ [
+  1751,
+  1752
+ ],
+ "    int64_t nb_sectors = (int64_t)blk_size(dev) / SECTOR_SIZE;\n",
+ [
+  1755,
+  1755
+ ],
+ "    s->drives[drive] = ide_hddrive_init(s, dev, blk_present(dev), nb_sectors, 0,\n",
+ [
+  1757,
+  1764
+ ],
+ "void ide_sync_ata(IDEIFState *s, int drive, BlockDev *dev,\n                  int cylinders, int heads, int sectors)\n",
+ [
+  1767,
+  1767
+ ],
+ "    if (!s || drive < 0 || drive >= 2) return;\n    IDEState *d = s->drives[drive];\n    if (d) { d->pio_write_pending = 0; d->pio_write_started = 0; d->pio_mode = 2; }\n    int selected=d && s->cur_drive==d;\n    if (dev && blk_present(dev)) {\n        if (d && d->drive_kind == IDE_CD) {\n            free(d->rcache);\n            free(d->wcache);\n            free(d);\n            d = s->drives[drive] = NULL;\n",
+ [
+  1810,
+  1810
+ ],
+ "        if (!d) {\n            ide_attach_ata(s, drive, dev, cylinders, heads, sectors);\n            if (selected) s->cur_drive=s->drives[drive];\n            return;\n",
+ [
+  1810,
+  1810
+ ],
+ "        if (d->wcache_len) ide_wcache_flush(d);\n        d->dev          = dev;\n        d->nb_sectors   = (int64_t)blk_size(dev) / SECTOR_SIZE;\n        d->start_offset = 0;\n        if (cylinders && heads && sectors) {\n            d->cylinders = cylinders;\n            d->heads     = heads;\n            d->sectors   = sectors;\n",
+ [
+  1810,
+  1810
+ ],
+ "        d->cur_heads    = ide_physical_heads(d);\n        d->cur_sectors  = d->sectors;\n        d->rcache_active = 0;\n        d->wcache_len    = 0;\n        d->xfer_left     = 0;\n        d->xfer_is_write = 0;\n        d->xfer_done     = ide_transfer_stop;\n        d->status        = READY_STAT | SEEK_STAT;\n        d->error         = 0;\n    } else if (d && d->drive_kind == IDE_HD) {\n        if (d->wcache_len) ide_wcache_flush(d);\n        free(d->rcache);\n        free(d->wcache);\n        free(d);\n        s->drives[drive] = NULL;\n        if (selected)\n            s->cur_drive = s->drives[0];\n",
+ [
+  1817,
+  1817
+ ],
+ [
+  1819,
+  1819
+ ],
+ "int ide_prepare_media(IDEIFState *s,int drive,int discard) {\n    if (!s || drive<0 || drive>=2 || !s->drives[drive]) return 0;\n    IDEState *d=s->drives[drive];\n    if (!discard) {\n        if (d->pio_write_pending) return -1;\n        if (d->xfer_left || (d->wcache_len && ide_wcache_flush(d)<0)) return -1;\n        if (blk_present(d->dev) && blk_size(d->dev) && blk_sync(d->dev)<0) return -1;\n",
+ [
+  1817,
+  1817
+ ],
+ "    d->pio_write_pending=0; d->pio_write_started=0;\n    for (int i=0;i<IDE_DIRTY_MAX;i++) if (d->dev && ide_dirty[i]==d->dev) {\n        for (int k=i;k+1<IDE_DIRTY_MAX;k++) ide_dirty[k]=ide_dirty[k+1];\n        ide_dirty[IDE_DIRTY_MAX-1]=NULL; i--;\n",
+ [
+  1817,
+  1817
+ ],
+ "    d->wcache_len=0; d->rcache_active=0; d->xfer_left=0;\n    d->xfer_is_write=0; d->xfer_done=ide_transfer_stop;\n",
+ [
+  1745,
+  1746
+ ],
+ "void ide_sync_cd(IDEIFState *s,int drive,BlockDev *dev) {\n    if (!s || drive<0 || drive>=2) return;\n    IDEState *d=s->drives[drive];\n    if (d) { d->pio_write_pending=0; d->pio_write_started=0; }\n    int selected=d && s->cur_drive==d;\n    if (d && d->drive_kind!=IDE_CD) {\n        free(d->rcache); free(d->wcache); free(d); s->drives[drive]=NULL;\n",
+ [
+  1739,
+  1739
+ ],
+ "    if (!s->drives[drive]) ide_attach_cd(s,drive);\n    if (selected) s->cur_drive=s->drives[drive];\n    ide_change_cd(s,drive,dev,1);\n",
+ [
+  1746,
+  1747
+ ],
+ [
+  1765,
+  1781
+ ],
+ "void ide_change_cd(IDEIFState *sif, int drive, BlockDev *dev, int was_present)\n",
+ [
+  1783,
+  1785
+ ],
+ "               drive, s?\"ok\":\"NULL\", blk_present(dev)?\"ok\":\"NULL\", was_present);\n",
+ [
+  1787,
+  1788
+ ],
+ "    s->dev = dev;\n",
+ [
+  1788,
+  1788
+ ],
+ "    if (blk_present(dev)) {\n",
+ [
+  1792,
+  1792
+ ],
+ "            (unsigned long)blk_size(dev),\n            (long)(blk_size(dev) / 512),\n            (long)(blk_size(dev) / 2048));\n",
+ [
+  1796,
+  1832
+ ],
+ "    if (s->drives[0] && s->drives[0]->drive_kind == IDE_HD) {\n        int c0 = s->drives[0]->cylinders > 1024 ? 1024 : s->drives[0]->cylinders;\n",
+ [
+  1834,
+  1835
+ ],
+ "        set(cmos, 0x1b, set(cmos, 0x21, c0));\n        set(cmos, 0x1c, set(cmos, 0x22, c0 >> 8));\n",
+ [
+  1838,
+  1842
+ ],
+ [
+  1811,
+  1811
+ ],
+ "        set(cmos, 0x19, 0);\n",
+ [
+  1817,
+  1817
+ ],
+ "    if (s->drives[1] && s->drives[1]->drive_kind == IDE_HD) {\n        int c1 = s->drives[1]->cylinders > 1024 ? 1024 : s->drives[1]->cylinders;\n",
+ [
+  1845,
+  1846
+ ],
+ "        set(cmos, 0x24, set(cmos, 0x2a, c1));\n        set(cmos, 0x25, set(cmos, 0x2b, c1 >> 8));\n",
+ [
+  1849,
+  1853
+ ],
+ [
+  1811,
+  1811
+ ],
+ "        set(cmos, 0x1a, 0);\n",
+ [
+  1817,
+  1817
+ ],
+ [
+  1855,
+  1856
+ ]
+]
