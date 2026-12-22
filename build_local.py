@@ -157,6 +157,8 @@ def build(args):
         shutil.copytree(gpu/'LICENSES',out/'work/firmware-notices')
         shutil.copyfile(gpu/'drivers/gpu/drm/nouveau/nvkm/engine/gr/fuc/hub.fuc',out/'work/firmware-notices/Nouveau-hub.fuc')
     else:
+        env['LOCAL_BUILD_NTFS_CACHE']=str(cache/'ntfs-uefi')
+        env['LOCAL_BUILD_OFFLINE']='1' if args.offline else '0'
         run(bash,'tools/installer/build.sh','out/wysedos-installer.img','../../work/nt5.iso')
     print('Local media build complete',flush=True)
 
@@ -166,7 +168,7 @@ if __name__=='__main__':
     parser.add_argument('destination',type=Path)
     parser.add_argument('--cache',type=Path,default=Path.home()/'.cache'/NAME)
     parser.add_argument('--llvm',type=Path,default=Path(os.environ.get('LLVM','C:/Program Files/LLVM/bin')))
-    parser.add_argument('--offline',action='store_true',help='Use local cache for core dependencies. wyseDOS media also require NTFS files.')
+    parser.add_argument('--offline',action='store_true',help='Require cached dependencies including NTFS media files.')
     parser.add_argument('--prepare-only',action='store_true')
     parser.add_argument('--watcom',type=Path,default=Path(os.environ.get('WATCOM','C:/WATCOM')))
     parser.add_argument('--headers',type=Path,default=Path('C:/msys64/ucrt64/include'))

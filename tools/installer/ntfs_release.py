@@ -1,6 +1,8 @@
 """Fetch and verify the upstream x64 NTFS-3G UEFI driver and its exact source."""
 import argparse
 import hashlib
+import os
+import tempfile
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -21,8 +23,20 @@ def fetch(path, url, expected):
     if path.exists():
         verify(path.read_bytes(), expected, path.name)
         return
-    with urlopen(url, timeout=45) as response:
-        data = verify(response.read(), expected, path.name)
+    cache = os.getenv("LOCAL_BUILD_NTFS_CACHE")
+    item = Path(cache) / expected if cache else None
+    if item and item.is_file():
+        data = verify(item.read_bytes(), expected, path.name)
+    else:
+        if os.getenv("LOCAL_BUILD_OFFLINE") == "1":
+            raise FileNotFoundError("Missing offline NTFS input: " + path.name)
+        with urlopen(url, timeout=45) as response:
+            data = verify(response.read(), expected, path.name)
+        if item:
+            item.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=item.parent, delete=False) as tmp:
+                tmp.write(data)
+            Path(tmp.name).replace(item)
     scratch = path.with_suffix(path.suffix + ".new")
     scratch.write_bytes(data)
     scratch.replace(path)
